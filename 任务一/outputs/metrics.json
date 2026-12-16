@@ -1,0 +1,90 @@
+{
+  "n_images": 600,
+  "n_clusters": 6,
+  "silhouette_by_k_resnet18": {
+    "2": 0.26695260405540466,
+    "3": 0.37852388620376587,
+    "4": 0.49765318632125854,
+    "5": 0.5951043963432312,
+    "6": 0.6571140885353088,
+    "7": 0.5960971117019653,
+    "8": 0.5363296270370483,
+    "9": 0.4673125147819519,
+    "10": 0.3768422305583954
+  },
+  "results": [
+    {
+      "feature": "resnet18",
+      "algorithm": "kmeans",
+      "acc": 1.0,
+      "ari": 1.0,
+      "nmi": 1.0,
+      "silhouette": 0.6571140885353088,
+      "calinski_harabasz": 747.3518346769608,
+      "davies_bouldin": 0.5943443602371735,
+      "mapping": {
+        "0": "pill",
+        "1": "tile",
+        "2": "bottle",
+        "3": "leather",
+        "4": "transistor",
+        "5": "cable"
+      }
+    },
+    {
+      "feature": "resnet18",
+      "algorithm": "agglomerative",
+      "acc": 1.0,
+      "ari": 1.0,
+      "nmi": 1.0,
+      "silhouette": 0.6571140885353088,
+      "calinski_harabasz": 747.3518346769608,
+      "davies_bouldin": 0.5943443602371734,
+      "mapping": {
+        "0": "transistor",
+        "1": "cable",
+        "2": "tile",
+        "3": "bottle",
+        "4": "pill",
+        "5": "leather"
+      }
+    },
+    {
+      "feature": "hsv",
+      "algorithm": "kmeans",
+      "acc": 0.7616666666666667,
+      "ari": 0.7721112523428179,
+      "nmi": 0.9004906278387843,
+      "silhouette": 0.4138823426865393,
+      "calinski_harabasz": 141.4648742379317,
+      "davies_bouldin": 1.536091473369389,
+      "mapping": {
+        "0": "pill",
+        "1": "transistor",
+        "2": "leather",
+        "3": "bottle",
+        "4": "tile",
+        "5": "cable"
+      }
+    },
+    {
+      "feature": "hsv",
+      "algorithm": "agglomerative",
+      "acc": 0.8216666666666667,
+      "ari": 0.8092630952320804,
+      "nmi": 0.919486625320025,
+      "silhouette": 0.41256670106370524,
+      "calinski_harabasz": 140.44414500616898,
+      "davies_bouldin": 1.3257423566724373,
+      "mapping": {
+        "0": "leather",
+        "1": "cable",
+        "2": "tile",
+        "3": "pill",
+        "4": "transistor",
+        "5": "bottle"
+      }
+    }
+  ],
+  "resnet18_kmeans_errors": []
+}
