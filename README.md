@@ -30,10 +30,3 @@ python detect_thyroid.py
 
 ## 报告
 
-`course_report.tex` 使用 XeLaTeX 编译：
-
-```bat
-build-course-report.bat
-```
-
-提交前请填写作者姓名、学号和真实分工。
