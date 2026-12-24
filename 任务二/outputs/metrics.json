@@ -1,0 +1,117 @@
+{
+  "protocol": "one-class: fit on train/good; threshold from train good+bad; test labels only for evaluation",
+  "categories": [
+    {
+      "category": "hazelnut",
+      "n_train_good": 200,
+      "n_train_bad": 50,
+      "n_test": 55,
+      "n_test_bad": 15,
+      "memory_bank": 3920,
+      "results": [
+        {
+          "category": "hazelnut",
+          "method": "patchcore",
+          "auroc": 0.9966666666666666,
+          "auprc": 0.9921568627450981,
+          "threshold": 0.6946213245391846,
+          "accuracy": 0.9636363636363636,
+          "precision": 1.0,
+          "recall": 0.8666666666666667,
+          "f1": 0.9285714285714286,
+          "tn": 40,
+          "fp": 0,
+          "fn": 2,
+          "tp": 13
+        },
+        {
+          "category": "hazelnut",
+          "method": "global_knn",
+          "auroc": 0.9866666666666666,
+          "auprc": 0.9743434343434343,
+          "threshold": 23.471831130981446,
+          "accuracy": 0.6909090909090909,
+          "precision": 0.46875,
+          "recall": 1.0,
+          "f1": 0.6382978723404256,
+          "tn": 23,
+          "fp": 17,
+          "fn": 0,
+          "tp": 15
+        },
+        {
+          "category": "hazelnut",
+          "method": "isolation_forest",
+          "auroc": 0.9233333333333332,
+          "auprc": 0.8939096850861556,
+          "threshold": 0.47570006992886243,
+          "accuracy": 0.8727272727272727,
+          "precision": 0.75,
+          "recall": 0.8,
+          "f1": 0.7741935483870968,
+          "tn": 36,
+          "fp": 4,
+          "fn": 3,
+          "tp": 12
+        }
+      ],
+      "main_threshold": 0.6946213245391846
+    },
+    {
+      "category": "zipper",
+      "n_train_good": 200,
+      "n_train_bad": 50,
+      "n_test": 47,
+      "n_test_bad": 15,
+      "memory_bank": 3920,
+      "results": [
+        {
+          "category": "zipper",
+          "method": "patchcore",
+          "auroc": 0.9104166666666667,
+          "auprc": 0.8224088559446616,
+          "threshold": 0.4072738289833069,
+          "accuracy": 0.8297872340425532,
+          "precision": 0.7058823529411765,
+          "recall": 0.8,
+          "f1": 0.75,
+          "tn": 27,
+          "fp": 5,
+          "fn": 3,
+          "tp": 12
+        },
+        {
+          "category": "zipper",
+          "method": "global_knn",
+          "auroc": 0.9145833333333333,
+          "auprc": 0.7835892647657354,
+          "threshold": 25.51076316833496,
+          "accuracy": 0.851063829787234,
+          "precision": 0.7,
+          "recall": 0.9333333333333333,
+          "f1": 0.8,
+          "tn": 26,
+          "fp": 6,
+          "fn": 1,
+          "tp": 14
+        },
+        {
+          "category": "zipper",
+          "method": "isolation_forest",
+          "auroc": 0.9145833333333333,
+          "auprc": 0.8119935038588288,
+          "threshold": 0.4666611675622866,
+          "accuracy": 0.8297872340425532,
+          "precision": 0.7692307692307693,
+          "recall": 0.6666666666666666,
+          "f1": 0.7142857142857143,
+          "tn": 29,
+          "fp": 3,
+          "fn": 5,
+          "tp": 10
+        }
+      ],
+      "main_threshold": 0.4072738289833069
+    }
+  ]
+}
