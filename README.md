@@ -28,5 +28,19 @@ python detect_thyroid.py
 
 结果分别写到各任务的 `outputs/`。报告用图已复制到 `figures/`。
 
+## 任务三和任务四的复现与测试
+
+两项实验均在 Python 3.12 和 CPU 上验证。若只运行这两项，可在仓库根目录按下列命令安装依赖和运行测试。
+
+```bash
+python -m pip install -r 任务三/requirements.txt -r 任务四/requirements.txt
+python -B -m unittest discover -s 任务三 -v
+python -B -m unittest discover -s 任务四 -v
+```
+
+- [任务三运行说明与误差分析](任务三/README.md) · [验证与测试指标](任务三/outputs/metrics.json)
+- [任务四运行说明与阈值分析](任务四/README.md) · [测试指标和混淆矩阵](任务四/outputs/metrics.json)
+
 ## 报告
 
+[报告预览](course_report.pdf)由 [LaTeX 源文件](course_report.tex)生成。仓库版本使用 XeLaTeX、BibTeX 和 Windows 中文字体，可在根目录运行 `build-course-report.bat`。提交前需填写真实姓名和学号并核实分工比例。

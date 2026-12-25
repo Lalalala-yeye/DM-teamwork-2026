@@ -2,49 +2,70 @@
   "n_rows": 26200,
   "n_features": 21,
   "window": 12,
-  "n_windows": 26188,
-  "n_train": 20950,
-  "n_test": 5238,
-  "train_ratio": 0.8,
-  "split": "chronological, first 80% windows train, last 20% test",
-  "time_start": "2020-01-01 00:10:00",
-  "time_end": "2020-07-01 00:00:00",
-  "missing_filled": {
+  "n_windows": 26053,
+  "missing": {
     "wv (m/s)": 1,
     "max. PAR (µmol/m²/s)": 10,
     "CO2 (ppm)": 34
   },
-  "co2_train_mean": 426.99486396181385,
-  "co2_test_mean": 424.74765177548676,
+  "duplicate_rows": 1,
+  "time_gaps": 1,
+  "windows_crossing_gap": 12,
+  "windows_missing_data": 122,
+  "n_train": 20842,
+  "n_test": 5211,
+  "n_fit": 16673,
+  "n_validation": 4169,
+  "validation_rmse": {
+    "persistence": 2.6125107236378136,
+    "co2_only": 2.5348001771649313,
+    "ridge": 2.4704563562459865,
+    "hist_gbrt": 2.3481611235211752,
+    "mlp": 2.5849151619409896
+  },
+  "best_model": "hist_gbrt",
+  "selection": "minimum chronological validation RMSE among full-feature models",
   "results": [
     {
       "model": "persistence",
-      "mae": 1.8667621229476894,
-      "rmse": 3.385715281129246,
-      "mape": 0.4238390660880965,
-      "r2": 0.9775565838695424
+      "mae": 1.8747649203607748,
+      "rmse": 3.3931976157438193,
+      "mape": 0.42561611656249515,
+      "r2": 0.9774969271698342
+    },
+    {
+      "model": "co2_only",
+      "mae": 1.8059292387069112,
+      "rmse": 3.2975981025764516,
+      "mape": 0.4100848314164774,
+      "r2": 0.9787470623313956
     },
     {
       "model": "ridge",
-      "mae": 1.8247821624654197,
-      "rmse": 3.2523447513129407,
-      "mape": 0.41508059027710226,
-      "r2": 0.9792899453717326
+      "mae": 1.829714409107302,
+      "rmse": 3.2583350279159813,
+      "mape": 0.4161269046425364,
+      "r2": 0.9792501484572184
     },
     {
       "model": "hist_gbrt",
-      "mae": 2.3675576455552356,
-      "rmse": 4.720826838843012,
-      "mape": 0.5318720270559958,
-      "r2": 0.956366079507673
+      "mae": 1.7406323802500028,
+      "rmse": 3.1920170508097865,
+      "mape": 0.3941921783242174,
+      "r2": 0.9800862099288473
     },
     {
       "model": "mlp",
-      "mae": 1.9171350224371588,
-      "rmse": 3.432989003046777,
-      "mape": 0.4326004022029684,
-      "r2": 0.9769254670608901
+      "mae": 2.2375921719710288,
+      "rmse": 3.9682023756335667,
+      "mape": 0.5026809743455048,
+      "r2": 0.9692240728722902
     }
   ],
-  "best_model": "ridge"
+  "validation_start": "2020-04-26 04:40:00",
+  "test_start": "2020-05-25 07:40:00",
+  "test_end": "2020-07-01 00:00:00",
+  "large_change_count": 545,
+  "mae_change_ge_5": 7.526055349744895,
+  "mae_change_lt_5": 1.0648810904140156
 }
