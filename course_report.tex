@@ -29,14 +29,14 @@
 \makeatother
 
 \begin{abstract}
-本报告完成数据挖掘导论课程的四个必做任务：图像无监督聚类、图像异常检测、时间序列预测和无监督疾病判断。
+本报告研究图像无监督聚类、图像异常检测、时间序列预测和无监督疾病判断。
 任务一在 600 张工业图像上比较颜色直方图与冻结 ResNet18 特征，ResNet18 特征配合 K-Means 取得准确率 1.000。
 任务二对 hazelnut 与 zipper 分别建立正常样本记忆库，hazelnut 的图像级 AUROC 为 0.997，zipper 为 0.910。
-任务三用过去 2 小时的 21 维气象指标预测下一时刻 CO$_2$，按时间顺序划分后，Ridge 回归的测试 RMSE 为 3.252\,ppm，优于持续法的 3.386\,ppm。
-任务四只使用 1839 条正常甲状腺样本训练 Isolation Forest，测试集 AUROC 为 0.982，患病召回率为 0.968。
+任务三用过去 2 小时的 21 维气象指标预测下一时刻 CO$_2$，梯度提升树的测试 RMSE 为 3.192\,ppm，比持续法降低 5.93\%。
+任务四使用 1839 条正常记录拟合和校准孤立森林，在 94 例甲状腺疾病样本中检出 90 例，AUROC 为 0.981。
 四个任务分别对应聚类、异常检测、回归和无监督判别，报告按问题定义、数据处理、方法设计和实验结果组织。
 
-\noindent\textbf{关键词}\quad 数据挖掘；聚类；异常检测；时间序列预测；无监督学习
+\noindent\textbf{关键词}\quad 聚类、异常检测、时间序列预测、无监督学习
 
 \par\medskip
 {\normalfont\zihao{5}\noindent\textbf{Abstract}\quad
@@ -45,14 +45,15 @@ image anomaly detection, time-series forecasting, and unsupervised disease detec
 Task 1 clusters 600 industrial images. Frozen ResNet18 features with K-Means reach an accuracy of 1.000.
 Task 2 builds a normal-sample memory bank for hazelnut and zipper, with image-level AUROC of 0.997 and 0.910.
 Task 3 forecasts the next CO$_2$ value from the past two hours of 21 weather variables. After a chronological split,
-Ridge regression obtains a test RMSE of 3.252\,ppm, compared with 3.386\,ppm for persistence.
-Task 4 trains Isolation Forest on 1839 normal thyroid records and reaches AUROC 0.982 with disease recall 0.968.
+gradient boosting achieves a test RMSE of 3.192\,ppm, compared with 3.393\,ppm for persistence.
+Task 4 fits and calibrates an Isolation Forest on 1839 normal records. It detects 90 of 94 thyroid disease cases with an AUROC of 0.981.
 Each task is organized by problem definition, data processing, method, and experimental analysis.
 \par\noindent\raggedright\textbf{Key words}\quad data mining; clustering; anomaly detection;
 time-series forecasting; unsupervised learning\par}
 \end{abstract}
 
 \begin{document}
+\setlength{\emergencystretch}{1em}
 \maketitle
 
 \section{引言}
@@ -90,7 +91,7 @@ time-series forecasting; unsupervised learning\par}
 目标是在不使用类别标签的前提下，得到划分 $\{C_1,\ldots,C_6\}$，使同一簇内图像更相似、不同簇更不相似。
 $K=6$ 来自题目给出的类别数，不是根据标签统计得到的。
 
-\begin{reportdefinition}[无监督图像聚类]
+\begin{reportdefinition}{无监督图像聚类}
 给定无标签图像集合 $X$，学习映射 $f:X\to\{1,\ldots,K\}$。
 评估时再用真实标签计算外部指标。由于簇编号与类别名没有对应关系，计算准确率前需要用匈牙利算法做最优匹配。
 \end{reportdefinition}
@@ -249,184 +250,116 @@ zipper 图像是规则纹理，正常样本之间本身就有织纹和齿列变�
 \section{任务三：时间序列预测}
 \label{sec:task3}
 \subsection{问题描述与定义}
-\label{sec:task3-problem}
-记第 $t$ 个时刻的 21 维气象观测为 $\vect{x}_t$。任务要求用过去 2 小时、即 12 个时间点的全部指标，预测下一时刻的二氧化碳浓度：
+设 $\vect{x}_t\in\mathbb R^{21}$ 为时刻 $t$ 的气象观测，$y_t$ 为其中的 CO$_2$ 浓度，单位为 ppm。每隔 10 分钟滚动预测一次：
 \begin{equation}
-  \hat y_t = f(\vect{x}_{t-12},\ldots,\vect{x}_{t-1}),\qquad y_t=\mathrm{CO_2}_t.
+  \hat y_t=f(\vect{x}_{t-12},\ldots,\vect{x}_{t-1}).
   \label{eq:forecast}
 \end{equation}
-这是有监督回归。输入窗口长度为 12，特征维数为 $12\times21=252$。
+每个输入有 $12\times21=252$ 个数值，包含过去两小时的全部指标。预测时刻 $t$ 时，最近可用的浓度是 $y_{t-1}$。得到 $y_t$ 的实测值后，才将其放进下一次预测的历史窗口。
 
 \subsection{数据预处理与划分}
-\label{sec:task3-preprocess}
-原始缺失值记为 $-9999$。统计后，风速缺失 1 条，最大光合有效辐射缺失 10 条，CO$_2$ 缺失 34 条。
-这些位置按时间顺序做线性插值。插值只利用相邻时刻的观测，不使用未来测试标签以外的额外信息。
+原始数据共有 26200 行。5 月 12 日 06:00 的两行完全相同，只保留一行。5 月 29 日 09:30 至 11:10 缺少 9 个采样点，舍弃跨越这一间断的 12 个窗口。风速、最大光合有效辐射和 CO$_2$ 分别有 1、10 和 34 个读数标为 $-9999$。凡历史输入不完整或目标浓度缺失，均跳过该样本，共再排除 122 个窗口。这样既不会把后续观测带入历史，也不会把插值当作真实标签。
 
-随后构造滑动窗口，共得到 26188 个样本。
-划分按时间顺序进行：前 80\% 窗口作为训练集，共 20950 条；后 20\% 作为测试集，共 5238 条。
-时间序列不能随机打乱。随机划分会把未来片段混进训练过程，测试误差会偏低。
-标准化只在训练集上拟合均值和方差，再应用到测试集。
+剩余 26053 个窗口按目标时间排序。前 20842 个用于开发，后 5211 个作为测试集，首个测试目标是 5 月 25 日 07:40。开发段再按先后分为 16673 个拟合窗口和 4169 个验证窗口。各列标准化参数仅从当次拟合段估计。选定模型后，用完整开发段重新拟合标准化器和模型，再评估测试集。
 
 \subsection{方法}
-\label{sec:task3-method}
-先设置持续法基线：直接把窗口最后一个时刻的 CO$_2$ 当作下一时刻预测。
-10 分钟间隔内，CO$_2$ 变化通常不大，因此持续法是必须比较的参照。如果复杂模型不能超过它，说明模型没有学到额外规律。
+持续法直接输出 $y_{t-1}$，用于衡量时间连续性本身带来的预测能力。岭回归采用 $L_2$ 正则，系数为 1。另设只输入 12 个历史浓度的岭回归，与全特征岭回归比较，用于衡量其他气象指标的贡献。
 
-主模型采用 Ridge 回归。它在标准化后的 252 维窗口特征上拟合线性关系，并用 $L_2$ 正则抑制多重共线性。
-气象变量之间相关性强，例如温度、露点和水汽压，线性模型加正则比较稳妥。
-对照模型包括直方图梯度提升树，以及两层 MLP。MLP 直接拟合绝对浓度时不稳定，因此改为预测相对上一时刻的增量，再加回上一时刻的 CO$_2$。
+为减弱绝对浓度水平变化的影响，直方图梯度提升树和多层感知机（MLP）均拟合增量 $\Delta y_t=y_t-y_{t-1}$，预测时加回 $y_{t-1}$。提升树除完整窗口外，还使用各指标最近 10 分钟和 30 分钟的变化量，共 294 维。模型迭代 120 轮，每棵树最多 15 个叶节点，学习率为 0.06。MLP 的两层隐藏层分别有 128 和 64 个单元，训练 20 轮。
 
-评价指标为 MAE、RMSE、MAPE 和 $R^2$。其中 RMSE 对较大偏差更敏感，适合观察峰值附近的误差。
+三种全特征模型中，提升树、岭回归和 MLP 的验证集 RMSE 分别为 2.348、2.470 和 2.585\,ppm，因此选用提升树。测试集同时报告 MAE、RMSE、MAPE 和 $R^2$，其中 RMSE 对大误差更敏感。
 
 \subsection{实验结果分析}
-\label{sec:task3-result}
-表\ref{tab:task3}给出测试集结果。持续法已经很强，RMSE 为 3.386\,ppm，$R^2$ 为 0.978。
-Ridge 进一步把 RMSE 降到 3.252\,ppm，MAE 降到 1.825\,ppm。
-MLP 的 RMSE 为 3.433\,ppm，接近持续法。梯度提升树的 RMSE 为 4.721\,ppm，没有超过线性模型。
+表\ref{tab:task3}中，提升树相对持续法将 RMSE 降低 5.93\%，将 MAE 降低 0.134\,ppm。加入气象指标后，岭回归的 RMSE 从 3.298 降到 3.258\,ppm，但 MAE 略有上升。可见，额外指标对线性模型的帮助有限。
 
 \begin{table}[tbp]
-  \caption{任务三测试集预测误差。\\Forecasting errors on the Task 3 test set.}
+  \caption{测试集单步预测误差，MAE 和 RMSE 的单位为 ppm。\\One-step forecast errors on 5211 test windows.}
   \label{tab:task3}
   \centering
-  \setlength{\tabcolsep}{3.5pt}
+  \setlength{\tabcolsep}{3.2pt}
   \begin{tabular}{lcccc}
     \toprule
     模型 & MAE & RMSE & MAPE(\%) & $R^2$\\
     \midrule
-    持续法 & 1.867 & 3.386 & 0.424 & 0.978\\
-    Ridge & 1.825 & 3.252 & 0.415 & 0.979\\
-    梯度提升树 & 2.368 & 4.721 & 0.532 & 0.956\\
-    MLP & 1.917 & 3.433 & 0.433 & 0.977\\
+    持续法 & 1.875 & 3.393 & 0.426 & 0.977\\
+    仅 CO$_2$ 岭回归 & 1.806 & 3.298 & 0.410 & 0.979\\
+    全特征岭回归 & 1.830 & 3.258 & 0.416 & 0.979\\
+    梯度提升树 & \textbf{1.741} & \textbf{3.192} & \textbf{0.394} & \textbf{0.980}\\
+    MLP & 2.238 & 3.968 & 0.503 & 0.969\\
     \bottomrule
   \end{tabular}
 \end{table}
 
-图\ref{fig:task3-curve}显示，测试集末段的真实曲线与 Ridge 预测基本重合，白天升高、夜间回落的周期都能跟上。
-图\ref{fig:task3-scatter}中，预测点集中在对角线附近；高浓度区间的偏差略大。
-残差大致以 0 为中心，见图\ref{fig:task3-res}。
-
 \begin{figure}[tbp]
   \centering
   \includegraphics[width=\linewidth]{task3_forecast.png}
-  \caption{测试集末段的 CO$_2$ 预测曲线。\\CO$_2$ forecasts on the last segment of the test set.}
-  \Description{真实曲线与 Ridge、持续法预测曲线走势一致。}
+  \caption{最后 432 次预测与实测浓度，下图为预测值减实测值。\\CO$_2$ forecasts and signed errors over the last 432 observations.}
+  \Description{预测与实测的总体趋势接近，在快速变化阶段出现较大误差。}
   \label{fig:task3-curve}
 \end{figure}
 
-\begin{figure}[tbp]
-  \centering
-  \includegraphics[width=\linewidth]{task3_scatter.png}
-  \caption{Ridge 预测值与真实值散点图。\\Predicted versus true CO$_2$ values of Ridge regression.}
-  \Description{散点沿对角线分布。}
-  \label{fig:task3-scatter}
-\end{figure}
-
-\begin{figure}[tbp]
-  \centering
-  \includegraphics[width=\linewidth]{task3_residual.png}
-  \caption{Ridge 预测残差分布。\\Residual histogram of Ridge regression.}
-  \Description{残差主要集中在零附近。}
-  \label{fig:task3-res}
-\end{figure}
-
-结果说明，短间隔 CO$_2$ 预测首先要利用时间连续性。Ridge 的提升存在，但幅度有限。
-非线性模型没有自动变得更好，原因是样本量虽然不小，但一步预测的主要信息已经包含在最近的 CO$_2$ 中。
-本实验只做一步预测。如果改成预测未来 1 小时或更长，持续法会明显变弱，模型比较也会更有区分度。
+图\ref{fig:task3-curve}中，6 月 28 日凌晨浓度急升时，提升树低估了峰值。按实测变化幅度复核全部测试样本，$|\Delta y_t|\geq 5$\,ppm 的 545 个窗口中，MAE 达到 7.526\,ppm，其余 4666 个窗口仅为 1.065\,ppm。这一分组只用于事后分析。短期平稳时段占多数，所以整体 $R^2$ 较高，但模型对突变仍有明显滞后。上述结果限于每步都能获得最新观测的单步预测。
 
 \section{任务四：无监督疾病判断}
 \label{sec:task4}
 \subsection{问题描述与定义}
-\label{sec:task4-problem}
-训练集 $\mathcal X^{+}=\{x_i\}_{i=1}^{1839}$ 全部为不患病样本，$x_i\in\mathbb R^6$。
-测试集同时包含正常样本和患病样本。目标是只根据正常样本学习打分函数 $s(x)$，把偏离正常规律的点判为患病。
-训练阶段看不到患病标签，因此这是单类学习，也就是 novelty detection。
+训练集 $\mathcal X=\{x_i\}_{i=1}^{1839}$ 全部为正常样本，每条记录由六个脱敏数值组成，$x_i\in\mathbb R^6$。目标是从正常样本学习异常分数 $s(x)$。测试时若 $s(x)>\tau$，则预测为患病（标签 1），否则预测为正常（标签 0）。测试集共有 1933 条记录，其标签只用于评估和误差分析。
 
-\subsection{数据处理与特征表示}
-\label{sec:task4-feature}
-六个特征已经脱敏，名称是 feature\_1 到 feature\_6，没有缺失值。
-训练集均值为 $(0.009,-0.116,0.112,0.059,-0.033,0.078)$。
-测试集正常样本均值与训练集接近；患病样本的 feature\_2 均值升到 3.762，feature\_3、feature\_4 和 feature\_6 则明显偏低。
-图\ref{fig:task4-box}给出分组箱线图。feature\_2 对患病样本最敏感，但正常样本中也有高值点，因此不能只靠单阈值规则。
+\subsection{数据特征与方法选择}
+六项指标均完整。训练集中，第 2 项的中位数为 $-0.153$，第 99 百分位数为 0.611，最大值为 3.143，说明即使在正常人群中也存在长尾。第 4 项与第 6 项的相关系数为 0.734，单独看每一项可能忽略特征组合的异常。
 
-标准化只在训练集上拟合。测试集标签不参与标准化，也不参与模型训练。
+选用孤立森林（Isolation Forest）\cite{liu2008}作为主模型。每棵树随机选择特征和切分点，稀疏区域的样本通常经较少次切分就能被单独隔离。该方法允许正常区域呈不规则形状，无需假设六维特征联合服从高斯分布。
 
-\begin{figure}[tbp]
-  \centering
-  \includegraphics[width=\linewidth]{task4_box.png}
-  \caption{六个特征在训练集、测试正常样本和测试患病样本上的分布。\\Feature distributions of normal and diseased samples.}
-  \Description{患病样本在 feature 2 上整体偏高，在 feature 3、4、6 上整体偏低。}
-  \label{fig:task4-box}
-\end{figure}
+\subsection{模型训练与阈值校准}
+固定随机种子为 0，将 1839 条正常记录随机分为 1379 条拟合样本和 460 条校准样本。只在拟合部分估计各列均值和标准差并训练 300 棵孤立树。对照方法包括径向基核单类 SVM（$\nu=0.05$）\cite{scholkopf1999}、使用 35 个近邻的局部离群因子（LOF）\cite{breunig2000}和马氏距离平方。LOF 使用新样本检测模式。各方法的分数方向均调整为越大越异常。
 
-\subsection{方法}
-\label{sec:task4-method}
-主方法采用 Isolation Forest\cite{liu2008}。它不先估计正常密度，而是随机选择特征和分割点，用平均路径长度衡量一个点有多容易被孤立。
-患病样本少且偏离正常区域，通常路径更短。该方法对训练规模不敏感，也适合训练阶段只有正常样本的设定。
-
-对照方法有三个。
-One-Class SVM 在核空间中把正常样本与原点分开\cite{scholkopf1999}。
-LOF 比较局部密度，密度明显低于邻居的点更像异常\cite{breunig2000}。
-Mahalanobis 距离假设正常样本近似服从单峰分布，距离中心越远分数越高。
-
-异常分数统一成“越大越异常”。判定阈值取训练集分数的 95\% 分位数。
-因为训练集全是正常样本，这个规则只控制训练正常样本上的假阳性比例，不使用测试标签。
-测试集患病比例约为 $94/1933=4.9\%$，因此除准确率外，还报告 AUROC、AUPRC、精确率、召回率和 F1。
+将每个模型的 $m=460$ 个校准分数从小到大排列，设正常样本目标误报率为 $\alpha$，取阈值
+\begin{equation}
+  \tau=s_{(k)},\quad k=\lceil(m+1)(1-\alpha)\rceil .
+\end{equation}
+主实验取 $\alpha=5\%$，即第 438 个分数。孤立森林的阈值为 0.54718。分数等于阈值时仍判为正常。校准样本未参与拟合，可以避免用模型已见过的正常样本估计误报水平。实际测试误报率会因有限样本和分布差异而波动。
 
 \subsection{实验结果分析}
-\label{sec:task4-result}
-表\ref{tab:task4}给出测试结果。Isolation Forest 的 AUROC 最高，为 0.982，AUPRC 为 0.857。
-按训练集 95\% 分位数判定时，94 名患病样本中检出 91 名，召回率为 0.968；同时有 109 名正常样本被误报，精确率为 0.455，F1 为 0.619。
-Mahalanobis 距离的 F1 略高，为 0.637，但 AUROC 低于 Isolation Forest。
+测试集中有 94 例患病，比例仅为 4.86\%。全部预测为正常也能获得 95.14\% 的准确率，召回率却为零。因此表\ref{tab:task4}同时比较排序能力和固定阈值下的判别效果。AP 为按召回率增量加权的平均精确率。
 
 \begin{table}[tbp]
-  \caption{任务四测试集结果。\\Test results of Task 4.}
+  \caption{各方法在 5\% 目标误报率下的测试结果。\\Test results with thresholds calibrated on normal samples.}
   \label{tab:task4}
   \centering
   \setlength{\tabcolsep}{3.0pt}
   \begin{tabular}{lccccc}
     \toprule
-    方法 & AUROC & AUPRC & 精确率 & 召回率 & F1\\
+    方法 & AUROC & AP & 精确率 & 召回率 & F1\\
     \midrule
-    Isolation Forest & 0.982 & 0.857 & 0.455 & 0.968 & 0.619\\
-    One-Class SVM & 0.975 & 0.782 & 0.406 & 0.936 & 0.566\\
-    LOF & 0.962 & 0.719 & 0.358 & 0.862 & 0.506\\
-    Mahalanobis & 0.972 & 0.794 & 0.489 & 0.915 & 0.637\\
+    孤立森林 & \textbf{0.981} & \textbf{0.820} & 0.446 & \textbf{0.957} & 0.608\\
+    单类 SVM & 0.977 & 0.782 & 0.484 & 0.936 & 0.638\\
+    LOF & 0.971 & 0.777 & 0.469 & 0.894 & 0.615\\
+    马氏距离平方 & 0.973 & 0.798 & 0.484 & 0.936 & 0.638\\
     \bottomrule
   \end{tabular}
 \end{table}
 
-图\ref{fig:task4-roc}显示四种方法的 ROC 曲线都明显高于随机猜测。
-图\ref{fig:task4-pca}中，患病样本在 PCA 平面上偏向一侧，但仍有一部分与正常样本交叠，这与假阳性有关。
-图\ref{fig:task4-cm}给出 Isolation Forest 的混淆矩阵。
+孤立森林的 AUROC 和 AP 最高，但 F1 低于单类 SVM 和马氏距离。图\ref{fig:task4-pr}中的圆点对应主实验阈值。此时孤立森林检出 90 例、漏检 4 例，1839 例正常样本中有 112 例被误报，实际误报率为 6.09\%。因此 202 个报警中只有 44.55\% 对应真实患病记录。
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\linewidth]{task4_roc.png}
-  \caption{甲状腺测试集 ROC 曲线。\\ROC curves on the thyroid test set.}
-  \Description{四条曲线都接近左上角，Isolation Forest 的 AUROC 最高。}
-  \label{fig:task4-roc}
+  \includegraphics[width=0.94\linewidth]{task4_pr.png}
+  \caption{精确率与召回率曲线。虚线表示测试集患病比例。\\Precision--recall curves and the positive-class prevalence.}
+  \Description{圆点对应孤立森林在 5\% 目标误报率下的精确率和召回率。}
+  \label{fig:task4-pr}
 \end{figure}
 
 \begin{figure}[tbp]
   \centering
-  \includegraphics[width=\linewidth]{task4_pca.png}
-  \caption{标准化特征的 PCA 可视化。\\PCA visualization of standardized features.}
-  \Description{左图按真实标签着色，右图按 Isolation Forest 预测着色。}
-  \label{fig:task4-pca}
-\end{figure}
-
-\begin{figure}[tbp]
-  \centering
-  \includegraphics[width=0.82\linewidth]{task4_confusion.png}
-  \caption{Isolation Forest 在测试集上的混淆矩阵。\\Confusion matrix of Isolation Forest on the test set.}
-  \Description{真正患病 91，漏检 3，误报 109，正确正常 1730。}
+  \includegraphics[width=0.75\linewidth]{task4_confusion.png}
+  \caption{孤立森林的混淆矩阵。百分比按真实类别逐行计算。\\Isolation Forest confusion matrix with row percentages.}
+  \Description{正常样本中 1727 例判对、112 例误报，患病样本中 90 例检出、4 例漏检。}
   \label{fig:task4-cm}
 \end{figure}
 
-准确率 0.942 看起来不低，但这主要因为正常样本占多数。
-如果把全部样本都判为正常，准确率仍有 $1839/1933=0.951$，却一个患病样本也找不到。
-因此本任务更应关注召回率和 AUROC。当前阈值偏向少漏诊，代价是误报偏多。
-若应用场景更重视减少误报，可以改用更高的训练集分位数，但召回率会下降。阈值选择必须事先按应用目标确定，不能看完测试标签再改。
+为解释图\ref{fig:task4-cm}中的误报，按每项特征在正常训练集中的第 1 和第 99 百分位数定义中央区间。112 例误报中，88 例至少有一项落在区间外，而正确判断的 1727 例正常样本中仅 128 例有这一特点。可见，少见的正常取值也容易被孤立。
+
+作为敏感性分析，将目标误报率设为 1\%，同一校准集给出阈值 0.68537。误报从 112 例降至 7 例，但漏检从 4 例增至 42 例。考虑到漏检的代价，主实验保留 5\% 的设定。上述结果反映脱敏数据上的异常识别能力，不能直接用于临床诊断。
 
 \section{拓展任务}
 \label{sec:extension}
@@ -439,10 +372,10 @@ Mahalanobis 距离的 F1 略高，为 0.637，但 AUROC 低于 Isolation Forest�
 四个必做任务都已完成可复现实验。
 任务一说明，聚类效果首先取决于特征。ResNet18 特征可以把 6 类图像完全分开，颜色直方图则会混淆纹理相近的类别。
 任务二说明，工业缺陷检测需要保留局部信息。hazelnut 上 patch 记忆库效果很好；zipper 的正常纹理波动更大，三种方法都还有误报和漏检。
-任务三说明，短间隔预测必须和持续法比较。Ridge 取得最低 RMSE，但相对持续法的改进有限。
+任务三说明，短间隔预测必须和持续法比较。预测增量的梯度提升树将 RMSE 降低 5.93\%，但在浓度突变时误差较大。
 任务四说明，无监督疾病判断可以在只看到正常样本的条件下找出大多数患病样本，但在类别不平衡时，高召回率会伴随较多误报。
 
-后续可改进的地方包括：任务二改用更稳的核心集采样并融合全局分数；任务三增加多步预测；任务四按具体筛查目标重新设定阈值，并分析被误报的正常样本落在哪些特征上。
+后续可改进的地方包括：任务二改用更稳的核心集采样并融合全局分数；任务三增加多步预测；任务四可在独立数据上检验校准阈值的稳定性。
 
 \FloatBarrier
 \bibliographystyle{ACM-Reference-Format}
@@ -459,12 +392,12 @@ Mahalanobis 距离的 F1 略高，为 0.637，但 AUROC 低于 Isolation Forest�
   \toprule
   姓名 & 学号 & 负责内容 & 工作量占比\\
   \midrule
-  张三 & ZY2506xxx & 任务一、任务二 & 40\%\\
-  李四 & ZY2506xxx & 任务三 & 30\%\\
-  王五 & ZY2506xxx & 任务四、报告统稿 & 30\%\\
+  张三 & ZY2506xxx & 任务一、报告统稿及提交 & 33\%\\
+  李四 & ZY2506xxx & 任务二 & 33\%\\
+  王五 & ZY2506xxx & 任务三、任务四 & 34\%\\
   \bottomrule
 \end{tabular}
 \end{center}
 
-提交前请把姓名、学号和实际分工改成小组真实信息。工作量占比之和应为 100\%。
+% 提交前由组长核实三位成员的姓名、学号和工作量。
 \end{document}
