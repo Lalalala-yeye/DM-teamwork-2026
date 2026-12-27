@@ -43,4 +43,4 @@ python -B -m unittest discover -s 任务四 -v
 
 ## 报告
 
-[报告预览](course_report.pdf)由 [LaTeX 源文件](course_report.tex)生成。仓库版本使用 XeLaTeX、BibTeX 和 Windows 中文字体，可在根目录运行 `build-course-report.bat`。提交前需填写真实姓名和学号并核实分工比例。
+课程报告含个人信息，单独提交，不放在本仓库中。报告用图在 `figures/`，各项指标见各任务的 `outputs/metrics.json`。
