@@ -1,0 +1,5 @@
+﻿数据挖掘导论2026课程大作业 代码仓库链接
+
+https://github.com/Lalalala-yeye/DM-teamwork-2026
+
+环境配置和运行方法见仓库根目录 README.md，各任务目录下另有单独的 README.md。

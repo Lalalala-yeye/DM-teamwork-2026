@@ -40,12 +40,20 @@
 主方法：PatchCore 风格记忆库 + 最近邻距离
 对照：全局特征 kNN、Isolation Forest
     ↓
-用 train/good + train/bad 的 F1 选阈值
+5 折交叉拟合给 train/good 打分，与 train/bad 一起按最大 F1 选阈值
     ↓
-测试集计算 AUROC / AUPRC / Precision / Recall / F1
+用全部 train/good 重新建模
+    ↓
+测试集计算 AUROC / AUPRC / Precision / Recall / F1，5 个随机种子取均值和标准差
 ```
 
 不要直接用原始像素做距离。划痕、裂纹、孔洞往往只占图像的一小块，全局向量容易把局部缺陷平均掉。
+
+图像直接缩放到 224×224，不做中心裁剪，因为 zipper 的部分缺陷位于布带边缘。
+
+## 为什么要交叉拟合
+
+已经进入记忆库的正常图再给自己打分时，会匹配到自身，分数偏低，阈值也随之偏低。hazelnut 的全局 kNN 用这种阈值会误报 17 张测试图；改用未见过这些图的模型打分后，误报降到 1 张。两种阈值的结果都写在 `outputs/metrics.json` 中，分别是 `naive_threshold_summary` 和 `summary`。
 
 ## 环境
 
@@ -54,13 +62,5 @@ pip install -r requirements.txt
 python detect_anomaly.py
 ```
 
-CPU 可运行。首次提取特征通常需要几分钟，之后会读取 `outputs/` 里的缓存。
+CPU 可运行。首次提取特征通常需要几分钟，之后会读取 `outputs/` 里的缓存；预处理方式改变时缓存自动失效。
 
-## 报告里写什么
-
-1. **形式化**：正常样本、异常分数、阈值、两类分别建模。
-2. **特征**：为什么不用像素；全局特征和 patch 特征各自保留什么信息。
-3. **模型**：为什么用正常样本记忆库；阈值怎么定；对照方法是什么。
-4. **评估**：AUROC、F1、混淆矩阵、ROC、分数直方图、热力图错例。
-
-数字以自己跑出来的 `outputs/metrics.json` 为准。

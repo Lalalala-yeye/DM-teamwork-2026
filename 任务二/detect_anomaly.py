@@ -4,6 +4,10 @@
 （train/good）学习正常外观，再给测试图打异常分数。
 train/bad 只用于挑选判定阈值；image_anomaly_labels.json 只在最后评估时使用。
 
+阈值用 5 折交叉拟合得到：每张 train/good 的分数都来自没有见过它的模型。
+如果直接给已经进入记忆库的图打分，它会匹配到自己，距离偏小，阈值随之偏低。
+整个流程用 5 个随机种子重复，报告均值和标准差。
+
 运行（在「任务二」目录下）：
 
     pip install -r requirements.txt
@@ -38,6 +42,7 @@ from sklearn.metrics import (
     roc_auc_score,
     roc_curve,
 )
+from sklearn.model_selection import KFold
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 from torchvision import models, transforms
@@ -51,6 +56,11 @@ RANDOM_STATE = 0
 PATCH_GRID = 14
 CORESET_RATIO = 0.1
 KNN_K = 5
+N_FOLDS = 5
+SEEDS = (0, 1, 2, 3, 4)
+METHODS = ("patchcore", "global_knn", "isolation_forest")
+# 写进缓存，预处理改变后旧缓存会自动失效。
+PREPROCESS_TAG = "resize224-nocrop"
 
 
 def list_pngs(folder: Path) -> list[Path]:
@@ -76,8 +86,8 @@ class FeatureExtractor:
         self.backbone.layer3.register_forward_hook(self._hook("layer3"))
         self.preprocess = transforms.Compose(
             [
-                transforms.Resize(256),
-                transforms.CenterCrop(224),
+                # 不做中心裁剪：zipper 的缺陷常在布带边缘，裁剪会把它切掉。
+                transforms.Resize((224, 224)),
                 transforms.ToTensor(),
                 transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
             ]
@@ -120,12 +130,19 @@ def cache_features(
     names = [str(path.relative_to(DATA_DIR)).replace("\\", "/") for path in paths]
     if cache_path.exists():
         cached = np.load(cache_path, allow_pickle=False)
-        if cached["names"].tolist() == names:
+        tag = str(cached["preprocess"]) if "preprocess" in cached.files else ""
+        if tag == PREPROCESS_TAG and cached["names"].tolist() == names:
             print(f"使用已保存特征：{cache_path.name}")
             return cached["global_feats"], cached["patch_feats"], names
     print(f"提取特征：{cache_path.name}，设备 {extractor.device}")
     global_feats, patch_feats = extractor.extract(paths)
-    np.savez(cache_path, global_feats=global_feats, patch_feats=patch_feats, names=np.array(names))
+    np.savez(
+        cache_path,
+        global_feats=global_feats,
+        patch_feats=patch_feats,
+        names=np.array(names),
+        preprocess=np.array(PREPROCESS_TAG),
+    )
     return global_feats, patch_feats, names
 
 
@@ -267,105 +284,155 @@ def save_predictions(path: Path, names: list[str], y_true: np.ndarray, scores: n
             writer.writerow([name, "bad" if label == 1 else "good", f"{score:.6f}", "bad" if pred == 1 else "good"])
 
 
+class NormalModel:
+    """只用给定的正常样本拟合三种打分方法，分数越大越异常。"""
+
+    def __init__(self, good_global: np.ndarray, good_patch: np.ndarray, seed: int) -> None:
+        self.scaler = StandardScaler().fit(good_global)
+        self.good_scaled = self.scaler.transform(good_global)
+        rng = np.random.default_rng(seed)
+        source = good_patch.reshape(-1, good_patch.shape[-1])
+        self.bank = source[coreset_indices(source, CORESET_RATIO, rng)]
+        self.forest = IsolationForest(n_estimators=200, random_state=seed).fit(self.good_scaled)
+
+    def score(self, global_feats: np.ndarray, patch_feats: np.ndarray) -> tuple[dict[str, np.ndarray], np.ndarray]:
+        scaled = self.scaler.transform(global_feats)
+        patch, maps = patchcore_scores(self.bank, patch_feats)
+        scores = {
+            "patchcore": patch,
+            "global_knn": knn_scores(self.good_scaled, scaled),
+            "isolation_forest": -self.forest.score_samples(scaled),
+        }
+        return scores, maps
+
+
+def cross_fitted_scores(
+    good: tuple[np.ndarray, np.ndarray],
+    bad: tuple[np.ndarray, np.ndarray],
+    seed: int,
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """正常图的分数来自未见过它的那一折模型；异常图从不参与拟合，取各折平均。"""
+    good_scores = {method: np.zeros(len(good[0])) for method in METHODS}
+    bad_scores = {method: np.zeros(len(bad[0])) for method in METHODS}
+    folds = KFold(n_splits=N_FOLDS, shuffle=True, random_state=seed)
+    for fit, held in folds.split(good[0]):
+        model = NormalModel(good[0][fit], good[1][fit], seed)
+        held_scores, _ = model.score(good[0][held], good[1][held])
+        fold_bad, _ = model.score(*bad)
+        for method in METHODS:
+            good_scores[method][held] = held_scores[method]
+            bad_scores[method] += fold_bad[method] / N_FOLDS
+    return good_scores, bad_scores
+
+
+def summarize_runs(runs: list[dict]) -> dict:
+    keys = ("auroc", "auprc", "threshold", "accuracy", "precision", "recall", "f1", "tn", "fp", "fn", "tp")
+    return {
+        key: {
+            "mean": float(np.mean([run[key] for run in runs])),
+            "std": float(np.std([run[key] for run in runs])),
+        }
+        for key in keys
+    }
+
+
 def run_category(category: str, extractor: FeatureExtractor, labels: dict) -> dict:
     print(f"==== {category} ====")
     train_good = list_pngs(DATA_DIR / category / "train" / "good")
     train_bad = list_pngs(DATA_DIR / category / "train" / "bad")
     test_paths = list_pngs(DATA_DIR / category / "test")
-    if not train_good or not test_paths:
+    if not train_good or not train_bad or not test_paths:
         raise FileNotFoundError(f"{category} 缺少训练或测试图片")
 
-    good_global, good_patch, _ = cache_features(
-        extractor, train_good, OUTPUT_DIR / f"{category}_train_good.npz"
-    )
-    bad_global, bad_patch, _ = cache_features(
-        extractor, train_bad, OUTPUT_DIR / f"{category}_train_bad.npz"
-    )
+    good = cache_features(extractor, train_good, OUTPUT_DIR / f"{category}_train_good.npz")[:2]
+    bad = cache_features(extractor, train_bad, OUTPUT_DIR / f"{category}_train_bad.npz")[:2]
     test_global, test_patch, test_names = cache_features(
         extractor, test_paths, OUTPUT_DIR / f"{category}_test.npz"
     )
-
     y_train = np.array([0] * len(train_good) + [1] * len(train_bad))
+
+    # 先在训练数据上定好所有模型和阈值，再读取测试标签。
+    fitted = []
+    for seed in SEEDS:
+        good_scores, bad_scores = cross_fitted_scores(good, bad, seed)
+        model = NormalModel(good[0], good[1], seed)
+        seen_good, _ = model.score(*good)
+        seen_bad, _ = model.score(*bad)
+        test_scores, maps = model.score(test_global, test_patch)
+        thresholds = {
+            method: best_f1_threshold(y_train, np.concatenate([good_scores[method], bad_scores[method]]))
+            for method in METHODS
+        }
+        # 旧做法，只作对照：用已参与拟合的正常图选阈值。
+        naive_thresholds = {
+            method: best_f1_threshold(y_train, np.concatenate([seen_good[method], seen_bad[method]]))
+            for method in METHODS
+        }
+        train_good_mean = {
+            method: {"seen": float(seen_good[method].mean()), "held_out": float(good_scores[method].mean())}
+            for method in METHODS
+        }
+        fitted.append((seed, test_scores, maps, thresholds, naive_thresholds, train_good_mean))
+        print(f"  种子 {seed} 完成")
+
     y_test = np.array([1 if labels[name]["label"] == "bad" else 0 for name in test_names])
-
-    scaler = StandardScaler()
-    good_scaled = scaler.fit_transform(good_global)
-    bad_scaled = scaler.transform(bad_global)
-    test_scaled = scaler.transform(test_global)
-
-    rng = np.random.default_rng(RANDOM_STATE)
-    bank_source = good_patch.reshape(-1, good_patch.shape[-1])
-    bank = bank_source[coreset_indices(bank_source, CORESET_RATIO, rng)]
-
-    train_patch = np.concatenate([good_patch, bad_patch], axis=0)
-    train_global = np.concatenate([good_scaled, bad_scaled], axis=0)
-
-    patch_train_scores, _ = patchcore_scores(bank, train_patch)
-    patch_test_scores, patch_maps = patchcore_scores(bank, test_patch)
-    knn_train_scores = knn_scores(good_scaled, train_global)
-    knn_test_scores = knn_scores(good_scaled, test_scaled)
-
-    iso = IsolationForest(n_estimators=200, random_state=RANDOM_STATE)
-    iso.fit(good_scaled)
-    iso_train_scores = -iso.score_samples(train_global)
-    iso_test_scores = -iso.score_samples(test_scaled)
-
-    methods = {
-        "patchcore": (patch_train_scores, patch_test_scores),
-        "global_knn": (knn_train_scores, knn_test_scores),
-        "isolation_forest": (iso_train_scores, iso_test_scores),
-    }
+    runs = {method: [] for method in METHODS}
+    naive_runs = {method: [] for method in METHODS}
+    for seed, test_scores, _, thresholds, naive_thresholds, train_good_mean in fitted:
+        for method in METHODS:
+            metrics = evaluate_binary(y_test, test_scores[method], thresholds[method])
+            metrics.pop("y_pred")
+            means = {**train_good_mean[method], "test_good": float(test_scores[method][y_test == 0].mean())}
+            runs[method].append({"seed": seed, **metrics, "mean_normal_score": means})
+            naive = evaluate_binary(y_test, test_scores[method], naive_thresholds[method])
+            naive.pop("y_pred")
+            naive_runs[method].append({"seed": seed, **naive})
 
     results = []
-    roc_curves = {}
-    main_eval = None
-    for method, (train_scores, test_scores) in methods.items():
-        threshold = best_f1_threshold(y_train, train_scores)
-        metrics = evaluate_binary(y_test, test_scores, threshold)
-        y_pred = metrics.pop("y_pred")
-        record = {"category": category, "method": method, **metrics}
-        results.append(record)
-        roc_curves[method] = (y_test, test_scores)
-        print(
-            f"{category} {method}: AUROC={metrics['auroc']:.4f} "
-            f"F1={metrics['f1']:.4f} ACC={metrics['accuracy']:.4f}"
+    for method in METHODS:
+        summary = summarize_runs(runs[method])
+        naive_summary = summarize_runs(naive_runs[method])
+        results.append(
+            {
+                "category": category,
+                "method": method,
+                "summary": summary,
+                "naive_threshold_summary": naive_summary,
+                "runs": runs[method],
+            }
         )
-        if method == "patchcore":
-            main_eval = (test_scores, y_pred, threshold)
-            save_score_hist(
-                y_test,
-                test_scores,
-                threshold,
-                OUTPUT_DIR / f"score_hist_{category}.png",
-                f"{category} PatchCore scores",
-            )
-            save_examples(
-                test_paths,
-                y_test,
-                test_scores,
-                y_pred,
-                patch_maps,
-                OUTPUT_DIR / f"examples_{category}.png",
-                f"{category} PatchCore examples",
-            )
-            save_predictions(
-                OUTPUT_DIR / f"predictions_{category}.csv",
-                test_names,
-                y_test,
-                test_scores,
-                y_pred,
-            )
+        print(
+            f"{category} {method}: AUROC={summary['auroc']['mean']:.3f}±{summary['auroc']['std']:.3f} "
+            f"P={summary['precision']['mean']:.3f} R={summary['recall']['mean']:.3f} "
+            f"F1={summary['f1']['mean']:.3f}±{summary['f1']['std']:.3f} FP={summary['fp']['mean']:.1f} "
+            f"| 旧阈值 F1={naive_summary['f1']['mean']:.3f} FP={naive_summary['fp']['mean']:.1f}"
+        )
 
-    save_roc(roc_curves, OUTPUT_DIR / f"roc_{category}.png", f"{category} ROC")
+    # 图和逐图预测使用第一个种子。
+    _, test_scores, maps, thresholds, _, _ = fitted[0]
+    scores, threshold = test_scores["patchcore"], thresholds["patchcore"]
+    y_pred = (scores >= threshold).astype(int)
+    save_score_hist(
+        y_test, scores, threshold, OUTPUT_DIR / f"score_hist_{category}.png", f"{category} PatchCore scores"
+    )
+    save_examples(
+        test_paths, y_test, scores, y_pred, maps,
+        OUTPUT_DIR / f"examples_{category}.png", f"{category} PatchCore examples",
+    )
+    save_predictions(OUTPUT_DIR / f"predictions_{category}.csv", test_names, y_test, scores, y_pred)
+    save_roc(
+        {method: (y_test, test_scores[method]) for method in METHODS},
+        OUTPUT_DIR / f"roc_{category}.png",
+        f"{category} ROC",
+    )
     return {
         "category": category,
         "n_train_good": len(train_good),
         "n_train_bad": len(train_bad),
         "n_test": len(test_paths),
         "n_test_bad": int(y_test.sum()),
-        "memory_bank": int(len(bank)),
+        "memory_bank": int(round(len(train_good) * PATCH_GRID**2 * CORESET_RATIO)),
         "results": results,
-        "main_threshold": None if main_eval is None else float(main_eval[2]),
     }
 
 
@@ -374,7 +441,12 @@ def main() -> None:
     labels = json.loads(LABEL_PATH.read_text(encoding="utf-8"))
     extractor = FeatureExtractor()
     payload = {
-        "protocol": "one-class: fit on train/good; threshold from train good+bad; test labels only for evaluation",
+        "protocol": (
+            "one-class: fit on train/good; threshold maximizes F1 on 5-fold cross-fitted train/good scores "
+            "and train/bad scores; test labels only for evaluation"
+        ),
+        "preprocess": PREPROCESS_TAG,
+        "seeds": list(SEEDS),
         "categories": [],
     }
     for category in CATEGORIES:

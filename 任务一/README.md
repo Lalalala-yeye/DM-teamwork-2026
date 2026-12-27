@@ -41,7 +41,7 @@ K-Means(K=6)，并用层次聚类做对照
 t-SNE、混淆矩阵、错例
 ```
 
-不要直接用 \(1024\times1024\times3\) 像素聚类。维度约 300 万，同类图像的像素距离也不稳定。
+不要直接用 \(1024\times1024\times3\) 像素聚类，维度约 300 万，计算量大。缩小到 \(32\times32\) 的像素只作为对照，用来衡量数据难度。
 
 ## 环境
 
@@ -49,7 +49,12 @@ t-SNE、混淆矩阵、错例
 pip install torch torchvision scikit-learn pillow matplotlib numpy scipy
 ```
 
-CPU 可运行。600 张图提取特征通常需要几分钟。
+```bash
+python cluster_images.py            # 有特征缓存时直接读取
+python cluster_images.py --refresh  # 忽略缓存，重新提取特征
+```
+
+CPU 可运行，完整运行通常需要几分钟。
 
 ## 1. 读取数据
 
@@ -180,11 +185,19 @@ from sklearn.manifold import TSNE
 emb = TSNE(n_components=2, random_state=0, init="pca").fit_transform(Z)
 ```
 
-## 报告里写什么
+## 5. 检验是否过拟合
 
-1. **形式化**：样本、K=6、标签不参与聚类、簇编号需要匹配后才能算准确率。
-2. **特征**：为什么不用原始像素；ResNet18 512 维特征怎么来的；传统特征对照的结果。
-3. **算法**：为什么选 K-Means，层次聚类的对照，K 的内部指标依据。
-4. **评估**：ARI、NMI、ACC、轮廓系数，t-SNE 和混淆矩阵，错例（重点看 leather/tile、cable/transistor）。
+ResNet18 + K-Means 的准确率是 1.000，因此脚本会额外做一组检验，结果在 `outputs/metrics.json` 的 `checks` 中：
 
-数字以自己跑出来的结果为准，不要沿用别人的指标。
+| 检验 | 平均 ACC |
+| --- | --- |
+| 300 张拟合、另外 300 张评估，重复 20 次 | 1.000 |
+| 32×32 像素，同样留出 300 张，重复 20 次 | 1.000 |
+| 输入转为灰度 | 1.000 |
+| 随机权重 ResNet18，5 个种子 | 0.995 |
+| 只用一组初始中心，50 个种子 | 0.981（最低 0.755） |
+| 打乱标签，100 次 | 0.211 |
+
+聚类没有使用标签，网络也没有在本数据上训练。高准确率来自数据本身：每类都是同一种物体，视角、背景和光照基本固定。它不能说明 ResNet18 优于简单像素特征。
+
+

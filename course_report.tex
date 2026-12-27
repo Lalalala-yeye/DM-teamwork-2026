@@ -7,22 +7,22 @@
 
 % ===== 填写区：题目、三位作者姓名及单位 =====
 \title[数据挖掘导论课程报告]{数据挖掘导论课程报告}
-\author{张三}
+\author{赵哲文}
 \affiliation{%
-  \institution{ZY2506xxx}
-  \city{计算机学院}
+  \institution{24373433}
+  \city{软件学院}
 }
-\author{李四}
+\author{曾昭晟}
 \affiliation{%
-  \institution{ZY2506xxx}
-  \city{计算机学院}
+  \institution{24373109}
+  \city{软件学院}
 }
-\author{王五}
+\author{邹恒州}
 \affiliation{%
-  \institution{ZY2506xxx}
-  \city{计算机学院}
+  \institution{24371355}
+  \city{软件学院}
 }
-\renewcommand{\shortauthors}{张三、李四、王五}
+\renewcommand{\shortauthors}{赵哲文、曾昭晟、邹恒州}
 
 \makeatletter
 \def\@ACM@checkaffil{}%
@@ -30,8 +30,8 @@
 
 \begin{abstract}
 本报告研究图像无监督聚类、图像异常检测、时间序列预测和无监督疾病判断。
-任务一在 600 张工业图像上比较颜色直方图与冻结 ResNet18 特征，ResNet18 特征配合 K-Means 取得准确率 1.000。
-任务二对 hazelnut 与 zipper 分别建立正常样本记忆库，hazelnut 的图像级 AUROC 为 0.997，zipper 为 0.910。
+任务一在 600 张工业图像上比较颜色直方图与冻结 ResNet18 特征，ResNet18 特征配合 K-Means 取得准确率 1.000；留出验证和像素对照表明，这主要是因为数据类间差异大，而不是过拟合。
+任务二对 hazelnut 与 zipper 分别建立正常样本记忆库，并用交叉拟合选择阈值，5 次重复的平均图像级 AUROC 分别为 0.996 和 0.936。
 任务三用过去 2 小时的 21 维气象指标预测下一时刻 CO$_2$，梯度提升树的测试 RMSE 为 3.192\,ppm，比持续法降低 5.93\%。
 任务四使用 1839 条正常记录拟合和校准孤立森林，在 94 例甲状腺疾病样本中检出 90 例，AUROC 为 0.981。
 四个任务分别对应聚类、异常检测、回归和无监督判别，报告按问题定义、数据处理、方法设计和实验结果组织。
@@ -42,8 +42,9 @@
 {\normalfont\zihao{5}\noindent\textbf{Abstract}\quad
 This report presents four required tasks in Introduction to Data Mining: unsupervised image clustering,
 image anomaly detection, time-series forecasting, and unsupervised disease detection.
-Task 1 clusters 600 industrial images. Frozen ResNet18 features with K-Means reach an accuracy of 1.000.
-Task 2 builds a normal-sample memory bank for hazelnut and zipper, with image-level AUROC of 0.997 and 0.910.
+Task 1 clusters 600 industrial images. Frozen ResNet18 features with K-Means reach an accuracy of 1.000;
+hold-out and raw-pixel checks attribute this to well-separated classes rather than overfitting.
+Task 2 builds a normal-sample memory bank for hazelnut and zipper with cross-fitted thresholds. The mean image-level AUROC over five seeds is 0.996 and 0.936.
 Task 3 forecasts the next CO$_2$ value from the past two hours of 21 weather variables. After a chronological split,
 gradient boosting achieves a test RMSE of 3.192\,ppm, compared with 3.393\,ppm for persistence.
 Task 4 fits and calibrates an Isolation Forest on 1839 normal records. It detects 90 of 94 thyroid disease cases with an AUROC of 0.981.
@@ -100,25 +101,30 @@ $K=6$ 来自题目给出的类别数，不是根据标签统计得到的。
 
 \subsection{图像特征表示}
 \label{sec:task1-feature}
-原始图像维度约为 $1024\times1024\times3$，直接计算像素距离既不稳定，也容易受位置和光照影响。
+原始图像维度约为 $1024\times1024\times3$，直接聚类计算量大，且包含大量冗余。
 因此先把图像变成低维特征，再聚类。
 
-对照特征是 HSV 颜色直方图：图像缩放到 $128\times128$，统计 $16\times8\times8$ 的颜色直方图并归一化。
 主特征使用 ImageNet 预训练的 ResNet18\cite{he2016}。去掉最后的分类层后，每张图得到 512 维全局向量。网络权重冻结，不按本任务标签微调。
-随后对特征做标准化，再用 PCA 降到 50 维。
+第一种对照特征是 HSV 颜色直方图：图像缩放到 $128\times128$，统计 $16\times8\times8$ 的颜色直方图并归一化。
+第二种对照特征是把图像缩小到 $32\times32$ 后直接展开的像素，用来衡量数据本身的难度。
+各特征都先标准化，再用 PCA 降到 50 维。
 
 \subsection{方法}
 \label{sec:task1-method}
-主方法采用 K-Means\cite{macqueen1967}。题目已经给出 6 类，且每类样本数接近，适合先固定簇数再迭代更新中心。
+主方法采用 K-Means\cite{macqueen1967}。题目已经给出 6 类，且每类样本数接近，适合先固定簇数再迭代更新中心。算法从 20 组初始中心出发，保留簇内平方和最小的结果。
 对照方法是 Ward 层次聚类，它不依赖随机初始中心。
 在 ResNet18 特征上扫描 $K=2$ 到 $K=10$，轮廓系数在 $K=6$ 时最高，为 0.657，与题目设定一致。
 
-内部指标包括轮廓系数、Calinski--Harabasz 指数和 Davies--Bouldin 指数。
+内部指标使用轮廓系数。
 外部指标包括调整兰德指数 ARI、归一化互信息 NMI，以及匈牙利匹配后的准确率 ACC。
+
+为判断高准确率是否来自过拟合或标签泄漏，另做一组检验。
+留出验证随机取 300 张图拟合标准化、PCA 和 K-Means，再把其余 300 张分到最近的簇中心，只在后者上计算 ACC，重复 20 次。
+此外还改变初始中心、网络权重和输入颜色，并用打乱后的标签计算随机水平。
 
 \subsection{实验结果分析}
 \label{sec:task1-result}
-表\ref{tab:task1}给出四种组合的结果。ResNet18 特征上，K-Means 与层次聚类都把 600 张图完全分对，ACC、ARI 和 NMI 均为 1.000。
+表\ref{tab:task1}给出主实验结果。ResNet18 特征上，K-Means 与层次聚类都把 600 张图完全分对。
 颜色直方图明显更弱：K-Means 的 ACC 为 0.762，层次聚类为 0.822。
 
 \begin{table}[tbp]
@@ -138,9 +144,40 @@ $K=6$ 来自题目给出的类别数，不是根据标签统计得到的。
   \end{tabular}
 \end{table}
 
+全部分对的结果需要核查。表\ref{tab:task1-check}的检验不支持过拟合或标签泄漏的解释。
+聚类过程没有读取标签，网络也没有在本数据上训练。留出的 300 张图没有参与拟合，20 次的 ACC 仍全部为 1.000。
+打乱标签后 ACC 降到 0.211，说明匈牙利匹配本身不会产生高分。600 张图中也没有像素完全相同的重复图像。
+
+\begin{table}[tbp]
+  \caption{任务一可靠性检验，均使用 K-Means。\\Reliability checks of Task 1 with K-Means.}
+  \label{tab:task1-check}
+  \centering
+  \setlength{\tabcolsep}{3.2pt}
+  \begin{tabular}{lccc}
+    \toprule
+    检验设置 & 次数 & 平均 ACC & 最低 ACC\\
+    \midrule
+    ResNet18，留出 300 张 & 20 & 1.000 & 1.000\\
+    HSV，留出 300 张 & 20 & 0.801 & 0.757\\
+    $32\times32$ 像素，留出 300 张 & 20 & 1.000 & 1.000\\
+    ResNet18，只用一组初始中心 & 50 & 0.981 & 0.755\\
+    ResNet18，不做 PCA & 1 & 1.000 & 1.000\\
+    ResNet18，输入转为灰度 & 1 & 1.000 & 1.000\\
+    随机权重 ResNet18 & 5 & 0.995 & 0.983\\
+    ResNet18，打乱标签 & 100 & 0.211 & 0.192\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+高准确率主要来自数据本身容易区分。每一类都是同一种物体或材质，拍摄角度、背景和光照基本固定，类内差异很小，类间差异很大。
+未经训练的 ResNet18 平均也能达到 0.995，$32\times32$ 像素则完全分对。在 ResNet18 特征空间中，每张图到最近异类样本的距离至少是到最近同类样本的 1.95 倍。
+因此，这一结果不能说明 ResNet18 优于简单像素特征，也不能推广到视角和背景变化较大的图像。
+
+K-Means 的主要风险是初始中心。只用一组初始中心时，50 次中有 46 次完全分对，最差一次的 ACC 只有 0.755。取 20 组初始中心中的最优解可以避免这一问题。
+
 图\ref{fig:task1-sil}显示，ResNet18 特征的轮廓系数在 $K=6$ 处达到峰值。
-图\ref{fig:task1-tsne}中，六类样本已经分成彼此分离的团块，聚类着色与真实标签着色一致。
-颜色直方图的混淆主要出现在外观接近的类别上：K-Means 把 43 张 cable 分到 tile 对应簇，并把 100 张 tile 分到 leather 对应簇。这说明只靠颜色不足以区分部分纹理和零件图像，深层视觉特征更适合本任务。
+图\ref{fig:task1-tsne}中，六类样本形成彼此分离的团块。
+颜色直方图上，K-Means 把 100 张 tile 与 100 张 leather 合并为一簇，又把 cable 拆成 57 张和 43 张两簇。颜色直方图丢弃了空间结构，对 cable 内部的颜色变化又可能过于敏感，所以簇的边界与类别不一致。
 
 \begin{figure}[tbp]
   \centering
@@ -171,12 +208,13 @@ $K=6$ 来自题目给出的类别数，不是根据标签统计得到的。
 
 \subsection{图像特征表示}
 \label{sec:task2-feature}
-hazelnut 图像是 RGB，zipper 图像是灰度图，读入后统一转换为三通道。
+hazelnut 图像是 RGB，zipper 图像是灰度图，读入后统一转换为三通道，并缩放到 $224\times224$。
+训练集中部分 zipper 缺陷位于布带边缘，因此不做中心裁剪，以免切掉缺陷。
+
 与任务一相同，特征提取器仍是冻结的 ResNet18，但这里不只使用最后的 512 维全局向量。
 划痕、孔洞和局部破损往往只占图像的一小块，全局平均后容易被背景和正常纹理淹没。
-
 因此同时提取 layer2 与 layer3 的中层特征图，将 layer3 上采样到与 layer2 相同的空间尺寸后拼接，再做 $3\times3$ 局部平均池化，并自适应汇聚到 $14\times14$。
-每个空间位置对应一个 patch 向量，并做 $L_2$ 归一化。这种中层 patch 表示与 PatchCore 的做法一致\cite{roth2022}。
+每个空间位置对应一个 patch 向量，并做 $L_2$ 归一化。这种中层 patch 表示参考了 PatchCore\cite{roth2022}。
 
 \subsection{方法}
 \label{sec:task2-method}
@@ -189,41 +227,72 @@ hazelnut 图像是 RGB，zipper 图像是灰度图，读入后统一转换为三
 其中 $\mathcal P(x)$ 是图像 $x$ 的 patch 集合，$\mathcal M$ 是正常记忆库。最大值对应图像中最不像正常外观的局部区域。
 
 对照方法有两个。一是全局 512 维特征上的 $k$ 近邻平均距离，$k=5$；二是全局特征上的 Isolation Forest\cite{liu2008}。
-阈值不在测试集上搜索，而是在该类别的 train/good 与 train/bad 上选择使 F1 最大的分数。
+
+选择阈值时要避免一种隐蔽的过拟合。如果正常训练图已经参与拟合，再给它打分时会匹配到自身，分数偏低，选出的阈值也随之偏低。
+因此采用 5 折交叉拟合：每次用 160 张正常图建模，给其余 40 张打分，使 200 张正常图的分数都来自没有见过它们的模型。
+train/bad 从不参与拟合，其分数取 5 个模型的平均。随后在这 250 个分数上选择使 F1 最大的阈值，再用全部 200 张正常图重新建模并评估测试集。
+分折、记忆库采样和 Isolation Forest 都有随机性，整个流程用 5 个随机种子重复。
 
 \subsection{实验结果分析}
 \label{sec:task2-result}
-表\ref{tab:task2}汇总测试集结果。hazelnut 上，patch 记忆库的 AUROC 为 0.997，F1 为 0.929，精确率为 1.000，15 张异常图中检出 13 张，正常图没有被误报。
-全局 kNN 的 AUROC 也有 0.987，但按训练集选出的阈值迁移到测试集后，出现 17 张误报，F1 降到 0.638。
-这说明排序能力和最终判定阈值是两件不同的事。
+表\ref{tab:task2}汇总测试集结果。hazelnut 上，patch 记忆库的平均 AUROC 为 0.996，F1 为 0.929。5 次运行都在 15 张异常图中检出 13 张，40 张正常图没有误报。
+zipper 更难，patch 记忆库的平均 AUROC 为 0.936，F1 为 0.828，平均误报 3.4 张、漏检 2 张。
+两个类别上，patch 记忆库的 AUROC 和 F1 都高于两种全局特征方法，zipper 上的差距更大，说明局部特征对小缺陷更有效。
 
 \begin{table}[tbp]
-  \caption{任务二测试集结果。\\Test results of Task 2.}
+  \caption{任务二测试集结果，为 5 个随机种子的均值，下标为标准差。\\Test results of Task 2 averaged over five seeds.}
   \label{tab:task2}
   \centering
-  \setlength{\tabcolsep}{3.0pt}
+  \setlength{\tabcolsep}{2.4pt}
   \begin{tabular}{llcccc}
     \toprule
     类别 & 方法 & AUROC & 精确率 & 召回率 & F1\\
     \midrule
-    hazelnut & Patch 记忆库 & 0.997 & 1.000 & 0.867 & 0.929\\
-    hazelnut & 全局 kNN & 0.987 & 0.469 & 1.000 & 0.638\\
-    hazelnut & Isolation Forest & 0.923 & 0.750 & 0.800 & 0.774\\
-    zipper & Patch 记忆库 & 0.910 & 0.706 & 0.800 & 0.750\\
-    zipper & 全局 kNN & 0.915 & 0.700 & 0.933 & 0.800\\
-    zipper & Isolation Forest & 0.915 & 0.769 & 0.667 & 0.714\\
+    hazelnut & Patch 记忆库 & $0.996_{\pm.003}$ & 1.000 & 0.867 & $0.929_{\pm.000}$\\
+    hazelnut & 全局 kNN & $0.990_{\pm.000}$ & 0.927 & 0.853 & $0.889_{\pm.016}$\\
+    hazelnut & 孤立森林 & $0.945_{\pm.026}$ & 0.829 & 0.627 & $0.695_{\pm.050}$\\
+    zipper & Patch 记忆库 & $0.936_{\pm.011}$ & 0.793 & 0.867 & $0.828_{\pm.013}$\\
+    zipper & 全局 kNN & $0.875_{\pm.000}$ & 0.716 & 0.653 & $0.681_{\pm.012}$\\
+    zipper & 孤立森林 & $0.823_{\pm.010}$ & 0.741 & 0.493 & $0.588_{\pm.077}$\\
     \bottomrule
   \end{tabular}
 \end{table}
 
-zipper 更难。三种方法的 AUROC 都在 0.91 附近，patch 方法的 F1 为 0.750，略低于全局 kNN 的 0.800。
-zipper 图像是规则纹理，正常样本之间本身就有织纹和齿列变化；部分缺陷也很局部，分数分布与正常样本有重叠。
-图\ref{fig:task2-roc}和图\ref{fig:task2-hist}分别给出 ROC 曲线和 hazelnut 的分数直方图。hazelnut 的正常分数与异常分数分离明显，zipper 则有交叉。
+表\ref{tab:task2-threshold}比较两种阈值选法，测试分数完全相同，只有阈值不同。
+影响最大的是 hazelnut 上的全局 kNN。正常训练图给自己打分时，平均距离为 18.0；换成未见过它们的模型后升到 23.4，与测试集正常图的 23.6 接近。
+相应地，误报从 17 张降到 1 张，F1 从 0.638 升到 0.889。
+patch 记忆库只保留 10\% 的 patch，自身匹配较少，所以变化不大。
+交叉拟合并不保证每项 F1 都提高：hazelnut 上孤立森林的误报减少，但漏检增多，F1 反而下降。
+
+\begin{table}[tbp]
+  \caption{阈值选法对测试误报数和 F1 的影响，为 5 次平均。\\Effect of threshold selection on false positives and F1.}
+  \label{tab:task2-threshold}
+  \centering
+  \setlength{\tabcolsep}{3.2pt}
+  \begin{tabular}{llcccc}
+    \toprule
+    & & \multicolumn{2}{c}{已参与拟合} & \multicolumn{2}{c}{交叉拟合}\\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-6}
+    类别 & 方法 & 误报 & F1 & 误报 & F1\\
+    \midrule
+    hazelnut & Patch 记忆库 & 0.0 & 0.936 & 0.0 & 0.929\\
+    hazelnut & 全局 kNN & 17.0 & 0.638 & 1.0 & 0.889\\
+    hazelnut & 孤立森林 & 5.2 & 0.790 & 2.4 & 0.695\\
+    zipper & Patch 记忆库 & 4.8 & 0.822 & 3.4 & 0.828\\
+    zipper & 全局 kNN & 7.0 & 0.667 & 4.0 & 0.681\\
+    zipper & 孤立森林 & 2.8 & 0.560 & 2.6 & 0.588\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+图\ref{fig:task2-roc}和图\ref{fig:task2-hist}给出种子 0 的 ROC 曲线和 hazelnut 分数直方图。
+该次运行中 patch 记忆库的 AUROC 为 1.000，是 5 次中最高的，整体水平应以表\ref{tab:task2}的均值为准。
+直方图中有 2 张异常图的分数高于所有正常图，但低于阈值，因此被漏检。这说明排序能力和固定阈值下的判定是两件不同的事。
 
 \begin{figure}[tbp]
   \centering
   \includegraphics[width=\linewidth]{task2_roc_hazelnut.png}
-  \caption{hazelnut 测试集 ROC 曲线。\\ROC curves on the hazelnut test set.}
+  \caption{hazelnut 测试集 ROC 曲线（种子 0）。\\ROC curves on the hazelnut test set (seed 0).}
   \Description{三条曲线都明显高于对角线，其中 patch 记忆库最接近左上角。}
   \label{fig:task2-roc}
 \end{figure}
@@ -231,18 +300,21 @@ zipper 图像是规则纹理，正常样本之间本身就有织纹和齿列变�
 \begin{figure}[tbp]
   \centering
   \includegraphics[width=\linewidth]{task2_hist_hazelnut.png}
-  \caption{hazelnut 的 Patch 异常分数分布。\\Patch anomaly score histogram on hazelnut.}
-  \Description{正常样本分数集中在较低区间，异常样本分数整体更高。}
+  \caption{hazelnut 的 Patch 异常分数分布（种子 0）。\\Patch anomaly score histogram on hazelnut (seed 0).}
+  \Description{正常样本分数集中在较低区间，两张异常样本位于正常样本与阈值之间，其余异常样本高于阈值。}
   \label{fig:task2-hist}
 \end{figure}
 
-图\ref{fig:task2-ex}给出 hazelnut 的检测示例。漏检样本的分数接近阈值，缺陷对比度弱于典型孔洞样本。
-本方法的局限是：记忆库随机压缩会丢掉少量正常模式；zipper 上局部纹理波动仍会造成误报。后续可改用贪心核心集，或把全局分数与 patch 分数结合起来。
+图\ref{fig:task2-ex}给出 hazelnut 的检测示例。两张漏检图的分数为 0.653 和 0.657，低于阈值 0.689，热力图的高响应也比孔洞样本更分散。
+zipper 的误报图中，高响应集中在布面的浅色小点附近，模型把它们当成了缺陷。
+
+测试集较小，每类只有 15 张异常图，多检出或漏检一张就会使召回率变化约 0.067，因此方法间的小差距不宜过度解读。5 个种子只反映算法随机性，不包含测试样本的抽样误差。
+此外，随机压缩记忆库会丢掉少量正常模式。后续可改用贪心核心集，或把全局分数与 patch 分数结合起来。
 
 \begin{figure}[tbp]
   \centering
   \includegraphics[width=\linewidth]{task2_examples_hazelnut.png}
-  \caption{hazelnut 检测示例，热力图表示 patch 异常程度。\\Hazelnut detection examples with patch anomaly heatmaps.}
+  \caption{hazelnut 检测示例（种子 0），热力图表示 patch 异常程度。\\Hazelnut detection examples with patch anomaly heatmaps (seed 0).}
   \Description{图中包含正确识别的正常样本、漏检样本和正确检出的异常样本。}
   \label{fig:task2-ex}
 \end{figure}
@@ -370,8 +442,8 @@ zipper 图像是规则纹理，正常样本之间本身就有织纹和齿列变�
 \label{sec:conclusion}
 \label{sec:conclusion-body}
 四个必做任务都已完成可复现实验。
-任务一说明，聚类效果首先取决于特征。ResNet18 特征可以把 6 类图像完全分开，颜色直方图则会混淆纹理相近的类别。
-任务二说明，工业缺陷检测需要保留局部信息。hazelnut 上 patch 记忆库效果很好；zipper 的正常纹理波动更大，三种方法都还有误报和漏检。
+任务一说明，高准确率需要结合数据难度解释。ResNet18 特征可以把 6 类图像完全分开，但低分辨率像素也能做到，颜色直方图则会合并 tile 与 leather。
+任务二说明，工业缺陷检测需要保留局部信息，阈值也必须用模型未见过的正常样本选择。hazelnut 上 patch 记忆库效果很好；zipper 更难，三种方法都还有误报和漏检。
 任务三说明，短间隔预测必须和持续法比较。预测增量的梯度提升树将 RMSE 降低 5.93\%，但在浓度突变时误差较大。
 任务四说明，无监督疾病判断可以在只看到正常样本的条件下找出大多数患病样本，但在类别不平衡时，高召回率会伴随较多误报。
 
@@ -392,9 +464,9 @@ zipper 图像是规则纹理，正常样本之间本身就有织纹和齿列变�
   \toprule
   姓名 & 学号 & 负责内容 & 工作量占比\\
   \midrule
-  张三 & ZY2506xxx & 任务一、报告统稿及提交 & 33\%\\
-  李四 & ZY2506xxx & 任务二 & 33\%\\
-  王五 & ZY2506xxx & 任务三、任务四 & 34\%\\
+  赵哲文 & 24373433 & 任务一、报告统稿及提交 & 33\%\\
+  曾昭晟 & 24373109 & 任务二 & 33\%\\
+  邹恒州 & 24371355 & 任务三、任务四 & 34\%\\
   \bottomrule
 \end{tabular}
 \end{center}

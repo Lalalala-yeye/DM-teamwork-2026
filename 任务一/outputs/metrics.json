@@ -86,5 +86,55 @@
       }
     }
   ],
-  "resnet18_kmeans_errors": []
+  "resnet18_kmeans_errors": [],
+  "checks": {
+    "duplicate_images": 0,
+    "holdout_resnet18": {
+      "runs": 20,
+      "mean": 1.0,
+      "std": 0.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "holdout_hsv": {
+      "runs": 20,
+      "mean": 0.8013333333333333,
+      "std": 0.030503187447288915,
+      "min": 0.7566666666666667,
+      "max": 0.86
+    },
+    "holdout_pixels32": {
+      "runs": 20,
+      "mean": 1.0,
+      "std": 0.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "single_init_resnet18": {
+      "runs": 50,
+      "mean": 0.9807333333333332,
+      "std": 0.06535472438928956,
+      "min": 0.755,
+      "max": 1.0,
+      "share_perfect": 0.92
+    },
+    "resnet18_without_pca": 1.0,
+    "resnet18_gray": 1.0,
+    "random_weight_resnet18": {
+      "runs": 5,
+      "mean": 0.9949999999999999,
+      "std": 0.006324555320336777,
+      "min": 0.9833333333333333,
+      "max": 1.0
+    },
+    "pixels32": 1.0,
+    "permuted_labels": {
+      "runs": 100,
+      "mean": 0.2107333333333333,
+      "std": 0.008290958931269654,
+      "min": 0.19166666666666668,
+      "max": 0.24333333333333335
+    },
+    "min_inter_intra_neighbor_ratio": 1.9474871158599854
+  }
 }

@@ -6,14 +6,19 @@ cluster_labels.json 只在最后计算 ARI、NMI 和准确率时使用。
 运行（在「任务一」目录下）：
 
     pip install -r requirements.txt
-    python cluster_images.py
+    python cluster_images.py            # 有特征缓存时直接读取
+    python cluster_images.py --refresh  # 忽略缓存，重新提取特征
 
+除主实验外，还做一组检验，用来判断高准确率是否来自过拟合或标签泄漏：
+留出验证、单次随机初始化、随机权重网络、灰度图、低分辨率像素和打乱标签。
 结果写到 outputs/。
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -47,6 +52,10 @@ OUTPUT_DIR = ROOT / "outputs"
 # 题目写明共 6 个类别，所以堆数直接设为 6。
 N_CLUSTERS = 6
 RANDOM_STATE = 0
+N_HOLDOUT = 20
+N_SINGLE_INIT = 50
+N_RANDOM_NETS = 5
+N_PERMUTATIONS = 100
 
 
 def list_images(data_dir: Path) -> list[Path]:
@@ -113,6 +122,50 @@ def extract_hsv_features(paths: list[Path], cache_path: Path) -> tuple[np.ndarra
     matrix = np.vstack(features)
     np.savez(cache_path, X=matrix, names=np.array(names))
     return matrix, names
+
+
+def load_batch(paths: list[Path], gray: bool = False) -> torch.Tensor:
+    """读取并预处理图片。gray=True 时去掉颜色，只保留亮度。"""
+    steps = [transforms.Resize(256), transforms.CenterCrop(224)]
+    if gray:
+        steps.append(transforms.Grayscale(num_output_channels=3))
+    steps += [
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+    ]
+    preprocess = transforms.Compose(steps)
+    images = []
+    for path in paths:
+        with Image.open(path) as image:
+            images.append(preprocess(image.convert("RGB")))
+    return torch.stack(images)
+
+
+@torch.no_grad()
+def forward_features(model: torch.nn.Module, images: torch.Tensor) -> np.ndarray:
+    """去掉分类层，输出 512 维特征。权重不更新。"""
+    model.fc = torch.nn.Identity()
+    model.eval()
+    return torch.cat([model(batch) for batch in images.split(32)]).numpy().astype(np.float32)
+
+
+def extract_pixel_features(paths: list[Path], size: int = 32) -> np.ndarray:
+    """最简单的对照：缩成 32×32 后直接展开像素。"""
+    features = []
+    for path in paths:
+        with Image.open(path) as image:
+            small = image.convert("RGB").resize((size, size), Image.Resampling.BOX)
+            features.append(np.asarray(small, dtype=np.float32).ravel() / 255.0)
+    return np.vstack(features)
+
+
+def count_duplicate_images(paths: list[Path]) -> int:
+    """像素完全相同的多余图片数，用来排除重复样本造成的虚高。"""
+    digests = set()
+    for path in paths:
+        with Image.open(path) as image:
+            digests.add(hashlib.md5(image.convert("RGB").tobytes()).hexdigest())
+    return len(paths) - len(digests)
 
 
 def extract_resnet_features(paths: list[Path], cache_path: Path) -> tuple[np.ndarray, list[str]]:
@@ -211,6 +264,103 @@ def evaluate(features: np.ndarray, y_true: np.ndarray, y_pred: np.ndarray) -> di
     }
 
 
+def clustering_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    matched, _ = match_clusters(y_true, y_pred)
+    return float(np.mean(matched == y_true))
+
+
+def summarize(values: list[float]) -> dict:
+    array = np.asarray(values, dtype=float)
+    return {
+        "runs": int(array.size),
+        "mean": float(array.mean()),
+        "std": float(array.std()),
+        "min": float(array.min()),
+        "max": float(array.max()),
+    }
+
+
+def holdout_accuracy(features: np.ndarray, y_true: np.ndarray, n_repeats: int = N_HOLDOUT) -> dict:
+    """随机取一半图片拟合标准化、PCA 和 K-Means，再把另一半分到最近的中心。
+
+    准确率只在没有参与拟合的 300 张图上计算。
+    """
+    scores = []
+    for seed in range(n_repeats):
+        order = np.random.default_rng(seed).permutation(len(features))
+        fit, held = order[: len(order) // 2], order[len(order) // 2 :]
+        scaler = StandardScaler().fit(features[fit])
+        pca = PCA(n_components=50, random_state=RANDOM_STATE).fit(scaler.transform(features[fit]))
+        kmeans = KMeans(n_clusters=N_CLUSTERS, n_init=20, random_state=seed)
+        kmeans.fit(pca.transform(scaler.transform(features[fit])))
+        predicted = kmeans.predict(pca.transform(scaler.transform(features[held])))
+        scores.append(clustering_accuracy(y_true[held], predicted))
+    return summarize(scores)
+
+
+def run_checks(
+    paths: list[Path],
+    y_true: np.ndarray,
+    resnet_features: np.ndarray,
+    hsv_features: np.ndarray,
+    resnet_kmeans_pred: np.ndarray,
+) -> dict:
+    """检验高准确率是否来自过拟合、标签泄漏或某个偶然设置。"""
+
+    def kmeans_accuracy(features: np.ndarray) -> float:
+        return clustering_accuracy(y_true, run_clustering(embed(features))["kmeans"])
+
+    pixel_features = extract_pixel_features(paths)
+    images = load_batch(paths)
+    random_net = []
+    for seed in range(N_RANDOM_NETS):
+        torch.manual_seed(seed)
+        random_net.append(kmeans_accuracy(forward_features(models.resnet18(weights=None), images)))
+    pretrained = models.resnet18(weights=models.ResNet18_Weights.IMAGENET1K_V1)
+    gray_features = forward_features(pretrained, load_batch(paths, gray=True))
+
+    embedded = embed(resnet_features)
+    single_init = [
+        clustering_accuracy(
+            y_true, KMeans(n_clusters=N_CLUSTERS, n_init=1, random_state=seed).fit_predict(embedded)
+        )
+        for seed in range(N_SINGLE_INIT)
+    ]
+    permuted = [
+        clustering_accuracy(np.random.default_rng(seed).permutation(y_true), resnet_kmeans_pred)
+        for seed in range(N_PERMUTATIONS)
+    ]
+
+    # 每张图到最近异类样本与最近同类样本的距离之比，大于 1 表示最近邻一定同类。
+    distances = np.linalg.norm(embedded[:, None] - embedded[None], axis=-1)
+    np.fill_diagonal(distances, np.inf)
+    same = y_true[:, None] == y_true[None]
+    ratio = np.where(same, np.inf, distances).min(axis=1) / np.where(same, distances, np.inf).min(axis=1)
+
+    checks = {
+        "duplicate_images": count_duplicate_images(paths),
+        "holdout_resnet18": holdout_accuracy(resnet_features, y_true),
+        "holdout_hsv": holdout_accuracy(hsv_features, y_true),
+        "holdout_pixels32": holdout_accuracy(pixel_features, y_true),
+        "single_init_resnet18": {
+            **summarize(single_init),
+            "share_perfect": float(np.mean(np.asarray(single_init) == 1.0)),
+        },
+        "resnet18_without_pca": clustering_accuracy(
+            y_true,
+            KMeans(n_clusters=N_CLUSTERS, n_init=20, random_state=RANDOM_STATE).fit_predict(resnet_features),
+        ),
+        "resnet18_gray": kmeans_accuracy(gray_features),
+        "random_weight_resnet18": summarize(random_net),
+        "pixels32": kmeans_accuracy(pixel_features),
+        "permuted_labels": summarize(permuted),
+        "min_inter_intra_neighbor_ratio": float(ratio.min()),
+    }
+    for name, value in checks.items():
+        print(f"检验 {name}: {value}")
+    return checks
+
+
 def save_silhouette_plot(scores: dict[int, float], path: Path) -> None:
     ks = sorted(scores)
     plt.figure(figsize=(6, 4))
@@ -302,7 +452,14 @@ def save_assignments(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="任务一：图像无监督聚类")
+    parser.add_argument("--refresh", action="store_true", help="忽略缓存，重新提取特征")
+    args = parser.parse_args()
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    if args.refresh:
+        for name in ("resnet18_features.npz", "hsv_features.npz"):
+            (OUTPUT_DIR / name).unlink(missing_ok=True)
     paths = list_images(DATA_DIR)
     print(f"读取 {len(paths)} 张图片。聚类阶段不使用标签，K={N_CLUSTERS}。")
 
@@ -363,6 +520,9 @@ def main() -> None:
                 resnet_kmeans_pred = y_pred
                 resnet_kmeans_matched = matched
 
+    print("检验高准确率是否来自过拟合或泄漏。")
+    checks = run_checks(paths, y_true, resnet_features, hsv_features, resnet_kmeans_pred)
+
     print("计算 t-SNE。")
     tsne = TSNE(n_components=2, random_state=RANDOM_STATE, init="pca", perplexity=30, max_iter=1000)
     resnet_tsne = tsne.fit_transform(resnet_embedded)
@@ -400,6 +560,7 @@ def main() -> None:
         "silhouette_by_k_resnet18": {str(k): score for k, score in silhouette_scores.items()},
         "results": results,
         "resnet18_kmeans_errors": error_names,
+        "checks": checks,
     }
     (OUTPUT_DIR / "metrics.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2),
